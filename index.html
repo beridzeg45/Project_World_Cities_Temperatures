@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Temperature Explorer</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
+<style>
+body{margin:0 auto;max-width:1300px;padding:24px;font-family:system-ui,sans-serif;background:#fff;color:#1a1a1a}
+h1{font-size:clamp(1.7rem,4vw,2.6rem);margin:0}
+.sub{color:#777;font-size:1.15rem}
+.intro{background:#f9f9f9;border-left:4px solid #E4572E;padding:18px 24px;border-radius:6px}
+a{color:#2E86AB;font-weight:600}
+.mid{max-width:650px;margin:24px auto}
+img{width:100%}
+input{box-sizing:border-box;width:100%;padding:11px;font-size:1rem;border:1px solid #bbb;border-radius:6px}
+button{font:inherit;cursor:pointer}
+#list button{display:block;width:100%;text-align:left;padding:8px 11px;border:0;border-bottom:1px solid #eee;background:#fff}
+#list button:hover,#list button:focus{background:#eef5fa}
+#chips button{margin:8px 6px 0 0;padding:4px 10px;border:0;border-radius:14px;color:#fff}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px}
+.charts>div{min-width:0;height:500px}
+</style>
+</head>
+<body>
+<h1>Comparing Average Monthly Temperatures By City</h1>
+<p class="sub">Python Project By Giorgi Beridze</p>
+<div class="intro">Visit my <a href="https://github.com/beridzeg45" target="_blank" rel="noopener">GitHub</a> account for code.</div>
+<div class="mid"><img src="temperature_land_only.png" alt="Map of land temperatures"></div>
+<div class="mid">
+  <label for="q">Search and select cities</label>
+  <input id="q" placeholder="Loading cities…" autocomplete="off" disabled>
+  <div id="list"></div>
+  <div id="chips"></div>
+  <p id="note" role="status"></p>
+</div>
+<div class="charts" id="charts"><div id="line"></div><div id="map"></div></div>
+<script>
+const MONTHS='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+const PALETTE=['#E4572E','#2E86AB','#5FA55A','#8E44AD','#D4A017','#C0392B','#16A085','#7F8C8D','#E67E22','#2C3E50'];
+const $=id=>document.getElementById(id);
+const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const short=c=>c.split(' (')[0];
+const cities=new Map();
+let selected=['Surami (Georgia)','Tyre (Lebanon)','Wellington (New Zealand)'];
+
+function draw(){
+  $('chips').replaceChildren(...selected.map((c,i)=>{
+    const b=document.createElement('button');
+    b.textContent=c+' ✕';
+    b.style.background=PALETTE[i%10];
+    b.onclick=()=>{selected=selected.filter(x=>x!==c);draw()};
+    return b;
+  }));
+  const missing=selected.filter(c=>cities.get(c)[2]===null||cities.get(c)[3]===null);
+  $('note').textContent=missing.length?'No map location for: '+missing.join(', '):'';
+  $('charts').style.display=selected.length?'':'none';
+  if(!selected.length)return;
+  const few=selected.length<=6;
+  const lines=selected.map((c,i)=>{
+    const t=cities.get(c)[1],hi=t.indexOf(Math.max(...t)),lo=t.indexOf(Math.min(...t));
+    return {x:MONTHS,y:t,name:short(c),mode:'lines+markers+text',
+      line:{color:PALETTE[i%10],width:3},marker:{size:7},
+      text:t.map((v,j)=>few&&(j===hi||j===lo)?Math.round(v)+'°':''),
+      textposition:t.map((v,j)=>j===lo?'bottom center':'top center'),
+      textfont:{color:PALETTE[i%10]},hovertemplate:'%{y:.1f} °C'};
+  });
+  const cfg={responsive:true,displaylogo:false};
+  Plotly.react('line',lines,{title:{text:'Average Monthly Temperature'},hovermode:'x unified',
+    yaxis:{title:{text:'Temperature (°C)'}},showlegend:true,legend:{orientation:'h'},
+    margin:{l:55,r:15,t:60,b:40}},cfg);
+  const points=selected.map((c,i)=>{
+    const [,,lat,lon]=cities.get(c);
+    return {type:'scattergeo',lat:[lat],lon:[lon],mode:'markers+text',text:[short(c)],
+      textposition:'top right',textfont:{color:PALETTE[i%10],size:13},
+      marker:{size:13,color:PALETTE[i%10],line:{width:2,color:'#fff'}},hoverinfo:'text'};
+  });
+  Plotly.react('map',points,{title:{text:'City Locations'},showlegend:false,
+    margin:{l:10,r:10,t:60,b:20},
+    geo:{projection:{type:'natural earth'},showland:true,landcolor:'#F2F2F2',showocean:true,
+      oceancolor:'#EAF3FA',showcountries:true,countrycolor:'#CFCFCF',coastlinecolor:'#B0B0B0',
+      lataxis:{range:[-60,90]},showframe:false}},cfg);
+}
+
+function add(c){
+  if(!selected.includes(c))selected.push(c);
+  $('q').value='';$('list').replaceChildren();draw();$('q').focus();
+}
+function matches(){
+  const q=plain($('q').value.trim());
+  if(!q)return [];
+  const start=[],rest=[];
+  for(const [name,v] of cities){
+    const at=v[4].indexOf(q);
+    if(at===0)start.push(name);else if(at>0)rest.push(name);
+  }
+  return start.concat(rest).slice(0,10);
+}
+$('q').oninput=()=>$('list').replaceChildren(...matches().map(c=>{
+  const b=document.createElement('button');
+  b.textContent=c;b.onclick=()=>add(c);return b;
+}));
+$('q').onkeydown=e=>{if(e.key==='Enter'){const m=matches();if(m.length)add(m[0])}};
+
+fetch('data.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(rows=>{
+  for(const [n,t,lat,lon] of rows)cities.set(n,[n,t,lat,lon,plain(n)]);
+  selected=selected.filter(c=>cities.has(c));
+  $('q').disabled=false;$('q').placeholder='Type a city name…';
+  draw();
+}).catch(e=>{$('note').textContent='Could not load the city data ('+e.message+'). Reload the page, or run it through a web server instead of opening the file directly.'});
+</script>
+</body>
+</html>
